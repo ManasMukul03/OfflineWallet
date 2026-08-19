@@ -18,7 +18,14 @@ const tokenSchema = new mongoose.Schema({
     },
     status: {
         type: String,
-        enum: ["ISSUED", "SPENT"],
+        enum: [
+            "ISSUED",
+            "PENDING_SETTLEMENT",
+            "SETTLED",
+            "SPENT",
+            "REJECTED",
+            "EXPIRED"
+        ],
         default: "ISSUED"
     },
     expiresAt: {
@@ -30,5 +37,7 @@ const tokenSchema = new mongoose.Schema({
         required: true
     }
 }, { timestamps: true });
+
+tokenSchema.index({ ownerUserId: 1, status: 1 });
 
 export default mongoose.model("Token", tokenSchema);

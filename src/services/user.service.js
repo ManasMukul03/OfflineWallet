@@ -1,9 +1,11 @@
 import User from "../models/user.model.js";
 import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
 import { generateAccessToken, generateRefreshToken } from "../utils/jwt.js";
 import crypto from "crypto";
 import { sendEmail } from "../utils/email.js";
 import ApiError from "../utils/ApiError.js";
+import Wallet from "../models/wallet.model.js";
 
 
 export const signup = async ({ name, email, password }) => {
@@ -27,7 +29,19 @@ export const signup = async ({ name, email, password }) => {
         verificationTokenExpiry: Date.now() + 10 * 60 * 1000
     });
 
-    const verificationUrl = `http://localhost:${process.env.PORT}/api/v1/users/verify/${rawToken}`;
+    await Wallet.create({
+        userId: user._id,
+        totalBalance: 5000,
+        availableBalance: 5000,
+        reservedOfflineBalance: 0
+    });
+
+    const baseUrl =
+        process.env.APP_BASE_URL ||
+        `http://localhost:${process.env.PORT}`;
+
+    const verificationUrl = `${baseUrl}/api/v1/users/verify/${rawToken}`;
+
     console.log("Sending email to:", user.email);
     console.log(process.env.EMAIL_USER);
     console.log(process.env.EMAIL_PASS);
@@ -38,44 +52,68 @@ export const signup = async ({ name, email, password }) => {
         `Click to verify: ${verificationUrl}`
     );
 
-    return user;
+    const safeUser = user.toObject();
+
+    delete safeUser.password;
+
+    return safeUser;
 };
 
 export const login = async ({ email, password }) => {
-    console.log("input:",email,password);
+
     const user = await User.findOne({ email }).select("+password");
+
     if (!user) throw new ApiError(401, "Invalid credentials");
 
     if (!user.isVerified) {
         throw new ApiError(403, "Please verify your email first");
     }
 
-    console.log("Stored password:", user.password);
-
     const isMatch = await bcrypt.compare(password, user.password);
+
     if (!isMatch) throw new ApiError(401, "Invalid credentials");
 
     const accessToken = generateAccessToken(user);
     const refreshToken = generateRefreshToken(user);
 
-    user.refreshToken = refreshToken;
+    // 🔐 store only the HASH of the refresh token
+    const hashedToken = crypto
+        .createHash("sha256")
+        .update(refreshToken)
+        .digest("hex");
+
+    user.refreshTokens.push({
+        token: hashedToken,
+        createdAt: new Date()
+    });
+
     await user.save();
 
+    // 🛡️ never send secrets to the client
     return {
-        user,
+        user: {
+            _id: user._id,
+            name: user.name,
+            email: user.email,
+            role: user.role,
+            isVerified: user.isVerified
+        },
         accessToken,
         refreshToken
     };
 };
 
 export const logout = async (userId) => {
+
     const user = await User.findById(userId);
 
     if (!user) {
         throw new ApiError(404, "User not found");
     }
 
-    user.refreshToken = null;
+    //  clear every refresh token for this user
+    user.refreshTokens = [];
+
     await user.save();
 
     return true;
@@ -114,61 +152,144 @@ export const verifyEmail = async (token) => {
 };
 
 
+export const resendVerification = async (email) => {
 
-export const forgotPassword = async (email) => {
     const user = await User.findOne({ email });
 
-    if (!user) {
-        throw new ApiError(404, "User not found");
+    //  Do not reveal whether the account exists
+    if (!user) return true;
+
+    if (user.isVerified) {
+        throw new ApiError(400, "Email is already verified. Please log in.");
     }
 
-    // 🔐 generate raw token
+    // 🔐 issue a fresh token
     const rawToken = crypto.randomBytes(32).toString("hex");
 
-    // 🔐 hash token
     const hashedToken = crypto
         .createHash("sha256")
         .update(rawToken)
         .digest("hex");
 
-    // 💾 save hashed token
-    user.resetPasswordToken = hashedToken;
-    user.resetPasswordExpiry = Date.now() + 10 * 60 * 1000;
+    user.verificationToken = hashedToken;
+    user.verificationTokenExpiry = Date.now() + 10 * 60 * 1000;
 
     await user.save();
 
-    // 📧 send email
-    const resetUrl = `http://localhost:${process.env.PORT}/api/v1/users/reset-password/${rawToken}`;
+    const baseUrl =
+        process.env.APP_BASE_URL ||
+        `http://localhost:${process.env.PORT}`;
+
+    const verificationUrl =
+        `${baseUrl}/api/v1/users/verify/${rawToken}`;
 
     await sendEmail(
         user.email,
-        "Reset your password",
-        `Click here to reset password: ${resetUrl}`
+        "Verify your email",
+        `Click to verify: ${verificationUrl}`
     );
 
     return true;
 };
 
-export const resetPassword = async (token, newPassword) => {
-    // 🔐 hash incoming token
-    const hashedToken = crypto
-        .createHash("sha256")
-        .update(token)
-        .digest("hex");
 
-    const user = await User.findOne({
-        resetPasswordToken: hashedToken,
-        resetPasswordExpiry: { $gt: Date.now() }
-    });
 
+
+export const forgotPassword = async (email) => {
+
+    const user = await User.findOne({ email });
+
+    //  Never reveal whether an email is registered.
     if (!user) return true;
 
-    // 🔐 update password
+    //  6-digit code - short enough to type on a phone
+    const code = String(crypto.randomInt(100000, 1000000));
+
+    //  only the HASH of the code is stored
+    user.resetPasswordToken = crypto
+        .createHash("sha256")
+        .update(code)
+        .digest("hex");
+
+    user.resetPasswordExpiry = Date.now() + 10 * 60 * 1000;
+    user.resetAttempts = 0;
+
+    await user.save();
+
+    await sendEmail(
+        user.email,
+        "Your password reset code",
+        "Your password reset code is " + code +
+        "\n\nIt expires in 10 minutes." +
+        "\nIf you did not request this, ignore this email."
+    );
+
+    return true;
+};
+
+export const resetPassword = async (email, code, newPassword) => {
+
+    if (!email || !code || !newPassword) {
+        throw new ApiError(
+            400,
+            "Email, code and new password are required"
+        );
+    }
+
+    if (String(newPassword).length < 6) {
+        throw new ApiError(
+            400,
+            "Password must be at least 6 characters"
+        );
+    }
+
+    const user = await User.findOne({ email });
+
+    if (
+        !user ||
+        !user.resetPasswordToken ||
+        !user.resetPasswordExpiry ||
+        user.resetPasswordExpiry < Date.now()
+    ) {
+        throw new ApiError(400, "Invalid or expired code");
+    }
+
+    //  A 6-digit code is only safe if it cannot be brute forced.
+    if (user.resetAttempts >= 5) {
+
+        user.resetPasswordToken = null;
+        user.resetPasswordExpiry = null;
+
+        await user.save();
+
+        throw new ApiError(
+            400,
+            "Too many attempts. Request a new code."
+        );
+    }
+
+    const hashed = crypto
+        .createHash("sha256")
+        .update(String(code))
+        .digest("hex");
+
+    if (hashed !== user.resetPasswordToken) {
+
+        user.resetAttempts += 1;
+
+        await user.save();
+
+        throw new ApiError(400, "Invalid or expired code");
+    }
+
+    //  the pre-save hook hashes this
     user.password = newPassword;
 
-    // ❌ clear token
     user.resetPasswordToken = null;
     user.resetPasswordExpiry = null;
+    user.resetAttempts = 0;
+
+    //  changing the password logs out every device
     user.refreshTokens = [];
 
     await user.save();
@@ -177,6 +298,17 @@ export const resetPassword = async (token, newPassword) => {
 };
 
 export const refresh = async (refreshToken) => {
+
+    if (!refreshToken) {
+        throw new ApiError(401, "Refresh token is required");
+    }
+
+    // 🔐 reject forged or expired tokens before touching the DB
+    try {
+        jwt.verify(refreshToken, process.env.REFRESH_SECRET);
+    } catch {
+        throw new ApiError(401, "Invalid or expired refresh token");
+    }
     const hashedToken = crypto
         .createHash("sha256")
         .update(refreshToken)

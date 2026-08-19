@@ -58,6 +58,10 @@ const userSchema = new mongoose.Schema({
     resetPasswordExpiry: {
         type: Date
     },
+    resetAttempts: {
+        type: Number,
+        default: 0
+    },
 
     walletId: {
         type: mongoose.Schema.Types.ObjectId,
