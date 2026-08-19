@@ -19,8 +19,6 @@ export const protect = async (
             req.headers.authorization.split(" ")[1];
     }
 
-    console.log("TOKEN:", token);
-
     if (!token) {
 
         return res.status(401).json({
@@ -37,14 +35,10 @@ export const protect = async (
             process.env.ACCESS_SECRET
         );
 
-        console.log("DECODED:", decoded);
-
         // 👤 Get user
         const user = await User.findById(
             decoded.id
         ).select("-password");
-
-        console.log("USER:", user);
 
         if (!user) {
 
@@ -59,8 +53,6 @@ export const protect = async (
         next();
 
     } catch (error) {
-
-        console.log("AUTH ERROR:", error);
 
         return res.status(401).json({
             success: false,

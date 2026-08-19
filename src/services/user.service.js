@@ -7,6 +7,15 @@ import { sendEmail } from "../utils/email.js";
 import ApiError from "../utils/ApiError.js";
 import Wallet from "../models/wallet.model.js";
 
+//  The ONLY user fields a client may ever see.
+export const toSafeUser = (user) => ({
+    _id: user._id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    isVerified: user.isVerified
+});
+
 
 export const signup = async ({ name, email, password }) => {
     const existingUser = await User.findOne({ email });
@@ -42,21 +51,13 @@ export const signup = async ({ name, email, password }) => {
 
     const verificationUrl = `${baseUrl}/api/v1/users/verify/${rawToken}`;
 
-    console.log("Sending email to:", user.email);
-    console.log(process.env.EMAIL_USER);
-    console.log(process.env.EMAIL_PASS);
-
     await sendEmail(
         user.email,
         "Verify your email",
         `Click to verify: ${verificationUrl}`
     );
 
-    const safeUser = user.toObject();
-
-    delete safeUser.password;
-
-    return safeUser;
+    return toSafeUser(user);
 };
 
 export const login = async ({ email, password }) => {
@@ -91,13 +92,7 @@ export const login = async ({ email, password }) => {
 
     // 🛡️ never send secrets to the client
     return {
-        user: {
-            _id: user._id,
-            name: user.name,
-            email: user.email,
-            role: user.role,
-            isVerified: user.isVerified
-        },
+        user: toSafeUser(user),
         accessToken,
         refreshToken
     };
@@ -121,22 +116,16 @@ export const logout = async (userId) => {
 
 export const verifyEmail = async (token) => {
 
-    console.log("Incoming token:", token);
-
     // 🔐 HASH the incoming token
     const hashedToken = crypto
         .createHash("sha256")
         .update(token)
         .digest("hex");
 
-    console.log("Hashed token:", hashedToken);
-
     const user = await User.findOne({
         verificationToken: hashedToken, // ✅ FIXED
         verificationTokenExpiry: { $gt: Date.now() }
     });
-
-    console.log("User found:", user);
 
     if (!user) {
         throw new ApiError(400, "Invalid or expired token");

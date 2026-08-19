@@ -1,7 +1,4 @@
 import * as walletService from "../services/wallet.service.js";
-import { loadTokensToDevice } from "../device/deviceWallet.js";
-
-import { getDeviceTokens } from "../device/deviceWallet.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import ApiResponse from "../utils/ApiResponse.js";
 
@@ -12,8 +9,6 @@ export const reserveBalance = async (req, res, next) => {
 
         const tokens = await walletService.reserveBalance(userId, amount);
 
-        loadTokensToDevice(userId, tokens);
-        console.log("Device wallet:", getDeviceTokens(userId));
 
         
         return res.json({

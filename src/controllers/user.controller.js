@@ -7,7 +7,6 @@ import ApiError from "../utils/ApiError.js";
 // SIGNUP
 export const signup = asyncHandler(async (req, res) => {
     const user = await userService.signup(req.body);
-    console.log("REGISTER ROUTE HIT");
 
     res.status(201).json(
         new ApiResponse(201, "User created successfully", user)
@@ -47,7 +46,6 @@ export const resendVerification = asyncHandler(async (req, res) => {
 // LOGIN
 export const login = asyncHandler(async (req, res) => {
     const data = await userService.login(req.body);
-    console.log("LOGIN ROUTE HIT");
 
     res.status(200).json(
         new ApiResponse(200, "Login successful", data)

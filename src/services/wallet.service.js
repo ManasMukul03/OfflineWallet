@@ -37,8 +37,6 @@ export const reserveBalance = async (userId, amount) => {
                 throw new Error("Token mismatch error");
             }
 
-            console.log(`Tokens generated: ${tokens.length} for user ${userId}`);
-
             await Token.insertMany(tokens, { session });
 
                 const ledgerEntries = tokens.map(token => ({

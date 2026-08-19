@@ -11,6 +11,8 @@ import {
 } from "../controllers/user.controller.js";
 
 import { protect } from "../middlewares/protect.js";
+import { toSafeUser } from "../services/user.service.js";
+import ApiResponse from "../utils/ApiResponse.js";
 
 const router = express.Router();
 
@@ -23,9 +25,12 @@ router.post("/forgot-password", forgotPassword);
 router.post("/reset-password", resetPassword);
 router.post("/logout", protect, logout);
 
-// test protected route
+//  never return the raw user document - it carries
+//  refresh token hashes and reset tokens
 router.get("/profile", protect, (req, res) => {
-    res.json({ user: req.user });
+    res.json(
+        new ApiResponse(200, "Profile", toSafeUser(req.user))
+    );
 });
 
 export default router;
