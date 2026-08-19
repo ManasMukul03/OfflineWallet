@@ -42,6 +42,12 @@ export const settleTransaction = async (tx) => {
                 throw new Error("INVALID_OWNER");
             }
 
+            //  money for an expired token has been released
+            //  back to the sender - it must never also be spent
+            if (ledgerToken.status === "EXPIRED") {
+                throw new Error("TOKEN_EXPIRED");
+            }
+
             //  STEP 8 — Improved replay protection
             if (
                 [

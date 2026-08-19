@@ -7,8 +7,17 @@ import ApiError from "../utils/ApiError.js";
 
 export const reserveBalance = async (userId, amount) => {
 
-    if (amount <= 0) {
-        throw new ApiError(400, "Invalid amount");
+    if (!Number.isInteger(amount) || amount <= 0) {
+        throw new ApiError(
+            400,
+            "Amount must be a whole number greater than 0"
+        );
+    }
+
+    //  tokens are minted from denominations down to 5, so any
+    //  other amount cannot be broken into exact tokens
+    if (amount % 5 !== 0) {
+        throw new ApiError(400, "Amount must be a multiple of 5");
     }
         
         for (let i = 0; i < 3; i++) {
@@ -18,7 +27,7 @@ export const reserveBalance = async (userId, amount) => {
             try {
                 const wallet = await Wallet.findOne({ userId }).session(session);
 
-                if (!wallet) throw new Error("Wallet not found");
+                if (!wallet) throw new ApiError(404, "Wallet not found");
 
             if (wallet.availableBalance < amount) {
                 throw new ApiError(400, "Insufficient balance");

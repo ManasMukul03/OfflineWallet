@@ -3,6 +3,8 @@ import mongoose from "mongoose";
 import dotenv from "dotenv";
 import { reconcileTransactions }
     from "./src/services/reconcile.service.js";
+import { expireTokens }
+    from "./src/services/expiry.service.js";
 
 
 dotenv.config({ path: "./.env" });
@@ -28,6 +30,17 @@ const startReconcileJob = () => {
                 console.log(
                     "Auto-reconcile processed:",
                     results
+                );
+            }
+
+            //  return money whose tokens died unspent
+            const expired = await expireTokens();
+
+            if (expired.length > 0) {
+
+                console.log(
+                    "Expired tokens released:",
+                    expired
                 );
             }
 
