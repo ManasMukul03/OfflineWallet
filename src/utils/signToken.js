@@ -1,10 +1,9 @@
 import crypto from "crypto";
-import fs from "fs";
-import path from "path";
+import { loadKey } from "./loadKey.js";
 
-const privateKey = fs.readFileSync(
-    path.join("src/config/keys/private.pem"),
-    "utf8"
+const privateKey = loadKey(
+    "PRIVATE_KEY",
+    "src/config/keys/private.pem"
 );
 
 export const signToken = (data) => {

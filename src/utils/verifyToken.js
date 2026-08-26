@@ -1,10 +1,9 @@
 import crypto from "crypto";
-import fs from "fs";
-import path from "path";
+import { loadKey } from "./loadKey.js";
 
-const publicKey = fs.readFileSync(
-    path.join("src/config/keys/public.pem"),
-    "utf8"
+const publicKey = loadKey(
+    "PUBLIC_KEY",
+    "src/config/keys/public.pem"
 );
 
 export const verifyToken = (data, signature) => {
